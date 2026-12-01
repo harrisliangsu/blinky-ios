@@ -202,7 +202,13 @@ private struct MacAccountDetailView: View {
                     )
                 }
 
-                if let snapshot {
+                if !currentAccount.providerID.supportsPersonalQuotaMonitoring {
+                    ContentUnavailableView(
+                        "Antigravity monitoring paused",
+                        systemImage: "pause.circle",
+                        description: Text("Google does not offer an official personal Antigravity quota API for Blinky. Use the official Antigravity app or the CLI’s /usage command.")
+                    )
+                } else if let snapshot {
                     usageSection(snapshot)
                 } else {
                     ContentUnavailableView(
@@ -249,7 +255,8 @@ private struct MacAccountDetailView: View {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
                 }
-                .disabled(store.isRefreshing || isRefreshingAccount || currentAccount.isDemo)
+                .disabled(store.isRefreshing || isRefreshingAccount || currentAccount.isDemo
+                          || !currentAccount.providerID.supportsPersonalQuotaMonitoring)
                 .keyboardShortcut("r", modifiers: .command)
             }
         }
@@ -2210,8 +2217,6 @@ private struct MacAddAccountView: View {
     @State private var endpoint = ""
     @State private var providerName = ""
     @State private var callback = ""
-    @State private var clientID = ""
-    @State private var clientSecret = ""
     @State private var completionTask: Task<Void, Never>?
     @State private var showingRemoteWorkerAccounts = false
     @State private var didRequestDismiss = false
@@ -2450,7 +2455,7 @@ private struct MacAddAccountView: View {
         case "claude":
             claudeLinker
         case "antigravity":
-            antigravityLinker
+            Text("Google does not offer an official personal Antigravity quota API for Blinky. Use the official Antigravity app or the CLI’s /usage command.").foregroundStyle(.secondary)
         case "compatible_api":
             compatibleLinker
         case "zai", "zhipu", "minimax", "synthetic", "ollama_cloud", "warp", "openrouter",
@@ -2574,38 +2579,6 @@ private struct MacAddAccountView: View {
                     if let link = store.claudeLink { NSWorkspace.shared.open(link.authorizationURL) }
                 }
                 .buttonStyle(.borderedProminent)
-            }
-        }
-    }
-
-    private var antigravityLinker: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Use your Google OAuth desktop client. The client secret and resulting tokens are stored securely in iCloud Keychain.")
-                .foregroundStyle(.secondary)
-            if let link = store.antigravityLink {
-                Button("Open Google authorization") { NSWorkspace.shared.open(link.authorizationURL) }
-                TextField("Callback URL or authorization code", text: $callback)
-                    .textFieldStyle(.roundedBorder)
-                Button("Complete connection") {
-                    completionTask = Task {
-                        if await store.completeAntigravityLink(callback: callback,
-                                                               replacing: relinkingAccount) { dismiss() }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(callback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                          || store.isLinking)
-                if store.isLinking { ProgressView("Completing connection…") }
-            } else {
-                TextField("OAuth client ID", text: $clientID).textFieldStyle(.roundedBorder)
-                SecureField("OAuth client secret", text: $clientSecret).textFieldStyle(.roundedBorder)
-                Button("Start Google sign-in") {
-                    store.beginAntigravityLink(clientID: clientID, clientSecret: clientSecret)
-                    if let link = store.antigravityLink { NSWorkspace.shared.open(link.authorizationURL) }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                          || clientSecret.isEmpty || store.isLinking)
             }
         }
     }

@@ -81,70 +81,26 @@ final class AdditionalProvidersTests: XCTestCase {
         XCTAssertEqual(snapshot.secondary?.usedPercent, 61)
     }
 
-    func testAntigravityParsesModelQuotaBuckets() throws {
-        let data = Data(#"""
-        {
-          "buckets": [
-            {
-              "modelId": "gemini-3-pro-5h",
-              "remainingFraction": 0.25,
-              "resetTime": "2030-04-01T05:00:00Z"
-            },
-            {
-              "modelId": "claude-sonnet-weekly",
-              "remaining": { "remainingFraction": 0.8 },
-              "resetTime": "2030-04-07T00:00:00Z"
-            }
-          ]
+    func testAntigravityStopsBeforeAKeychainReadOrQuotaRequest() async {
+        let account = makeAccount(.antigravity, name: "Existing Antigravity account")
+        do {
+            _ = try await LocalProviderUsageFetcher.fetch(account)
+            XCTFail("A paused provider must not fetch usage")
+        } catch AdditionalProviderError.monitoringPaused {
+            // The fixture account has no credentials. A Keychain read would fail differently.
+        } catch {
+            XCTFail("Expected the monitoring gate before credentials: \(error)")
         }
-        """#.utf8)
-        let snapshot = try AntigravityProvider.parseUsage(
-            account: makeAccount(.antigravity, name: "Antigravity account"),
-            data: data,
-            now: now
-        )
-
-        XCTAssertEqual(snapshot.primary?.metricID, "antigravity:gemini:fiveHour")
-        XCTAssertEqual(snapshot.primary?.usedPercent, 75)
-        XCTAssertEqual(snapshot.secondary?.metricID, "antigravity:claude:weekly")
-        XCTAssertEqual(snapshot.secondary?.usedPercent ?? -1, 20, accuracy: 0.001)
     }
 
-    func testAntigravityCallbackRequiresExactLocalhostURLAndUniqueState() throws {
-        let callback = try AntigravityProvider.callback(
-            "http://localhost:51121/oauth-callback?code=sample-code&state=expected",
-            expectedState: "expected"
-        )
-
-        XCTAssertEqual(callback.code, "sample-code")
-        XCTAssertEqual(callback.state, "expected")
-        XCTAssertThrowsError(try AntigravityProvider.callback(
-            "http://localhost:51121/oauth-callback?code=one&state=expected&state=expected",
-            expectedState: "expected"
-        ))
-        XCTAssertThrowsError(try AntigravityProvider.callback(
-            "https://example.com/oauth-callback?code=one&state=expected",
-            expectedState: "expected"
-        ))
-    }
-
-    func testAntigravityAuthorizationUsesCallerSuppliedOAuthConfiguration() throws {
-        let provider = AntigravityProvider()
-        let link = try provider.beginLink(
-            clientID: "example-client",
-            clientSecret: "example-configuration-value"
-        )
-        let queryItems = URLComponents(
-            url: link.authorizationURL,
-            resolvingAgainstBaseURL: false
-        )?.queryItems ?? []
-
-        XCTAssertEqual(queryItems.first { $0.name == "client_id" }?.value, "example-client")
-        XCTAssertNil(queryItems.first { $0.name == "client_secret" })
-        XCTAssertEqual(link.clientID, "example-client")
-        XCTAssertEqual(link.clientSecret, "example-configuration-value")
-        XCTAssertThrowsError(try provider.beginLink(clientID: "", clientSecret: "value"))
-        XCTAssertThrowsError(try provider.beginLink(clientID: "value", clientSecret: ""))
+    func testAntigravityCannotBeAddedOrRelinkedButStillDecodes() throws {
+        let locale = Locale(identifier: "en_US")
+        XCTAssertFalse(ProviderAvailability.availableProviders(locale: locale).contains(.antigravity))
+        XCTAssertFalse(ProviderAvailability.allowsLinkStart(.antigravity, locale: locale, isRelinking: true))
+        let account = makeAccount(.antigravity, name: "Existing Antigravity account")
+        let restored = try JSONDecoder().decode(MonitoredAccount.self, from: JSONEncoder().encode(account))
+        XCTAssertEqual(restored.id, account.id)
+        XCTAssertEqual(restored.providerID, .antigravity)
     }
 
     func testCompatibleCanonicalWindows() throws {

@@ -17,9 +17,6 @@ struct AddAccountView: View {
     @State private var syntheticAPIKey = ""
     @State private var ollamaCookie = ""
     @State private var warpAPIKey = ""
-    @State private var antigravityClientID = ""
-    @State private var antigravityClientSecret = ""
-    @State private var antigravityCallback = ""
     @State private var compatibleName = ""
     @State private var compatibleEndpoint = ""
     @State private var compatibleAPIKey = ""
@@ -46,12 +43,13 @@ struct AddAccountView: View {
     init(relinkingAccount: MonitoredAccount? = nil) {
         self.relinkingAccount = relinkingAccount
         _selectedProvider = State(initialValue: relinkingAccount?.providerID)
-        let savedCredentials = relinkingAccount.flatMap { try? KeychainStore.load(for: $0.id) }
+        let savedCredentials = relinkingAccount.flatMap { account -> AccountCredentials? in
+            guard account.providerID.supportsPersonalQuotaMonitoring else { return nil }
+            return try? KeychainStore.load(for: account.id)
+        }
         if let savedRegion = savedCredentials?.serviceRegion.flatMap(ZAIRegion.init(rawValue:)) {
             _zaiRegion = State(initialValue: savedRegion)
         }
-        _antigravityClientID = State(initialValue: savedCredentials?.oauthClientID ?? "")
-        _antigravityClientSecret = State(initialValue: savedCredentials?.oauthClientSecret ?? "")
         let savedBudget = savedCredentials?.monthlyBudget.map { String(format: "%.2f", $0) } ?? ""
         if relinkingAccount?.providerID == .openAIAPI {
             _openAIMonthlyBudget = State(initialValue: savedBudget)
@@ -88,8 +86,6 @@ struct AddAccountView: View {
                     linkView(link)
                 } else if let claudeLink = store.claudeLink {
                     claudeCodeView(claudeLink)
-                } else if let antigravityLink = store.antigravityLink {
-                    antigravityCodeView(antigravityLink)
                 } else {
                     providerView
                 }
@@ -421,7 +417,7 @@ struct AddAccountView: View {
         case .warp:
             warpLinker
         case .antigravity:
-            antigravityLinker
+            Text("Google does not offer an official personal Antigravity quota API for Blinky. Use the official Antigravity app or the CLI’s /usage command.").foregroundStyle(.secondary)
         case .compatibleAPI:
             compatibleAPILinker
         case .openAIAPI:
@@ -718,48 +714,6 @@ struct AddAccountView: View {
             .disabled(warpAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                       || store.isLinking)
             if store.isLinking { ProgressView("Checking Warp credits…") }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var antigravityLinker: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Experimental: enter the installed-app OAuth configuration used by your Antigravity setup, then sign in with Google. It is stored in Keychain with your tokens and is never included in Blinky’s source or sent to its Worker.")
-            Text("This reads Antigravity model-pool quota, not Gemini app usage. Blinky has no Google sign-in of its own. The client ID and secret have to be an OAuth client you registered. An account already saved keeps refreshing with that client.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            TextField("OAuth client ID", text: $antigravityClientID)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .privacySensitive()
-                .padding(14)
-                .background(Color(.tertiarySystemGroupedBackground), in: .rect(cornerRadius: 14))
-            SecureField("OAuth client secret", text: $antigravityClientSecret)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .privacySensitive()
-                .padding(14)
-                .background(Color(.tertiarySystemGroupedBackground), in: .rect(cornerRadius: 14))
-            Text("Quotas come from an internal Code Assist API that may change. Blinky never sends prompts or model requests.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button {
-                store.beginAntigravityLink(
-                    clientID: antigravityClientID,
-                    clientSecret: antigravityClientSecret
-                )
-                if let url = store.antigravityLink?.authorizationURL { openURL(url) }
-            } label: {
-                Label("Continue with Google", systemImage: "arrow.right")
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity, minHeight: 28)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.roundedRectangle(radius: 14))
-            .controlSize(.large)
-            .disabled(antigravityClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                      || antigravityClientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                      || store.isLinking)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1063,55 +1017,6 @@ struct AddAccountView: View {
                 .buttonBorderShape(.roundedRectangle(radius: 14))
                 .controlSize(.large)
                 Text("The code may include a #state suffix. Paste the complete value so Blinky can verify the sign-in attempt.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(20)
-        }
-        .background(Color(.systemGroupedBackground))
-    }
-
-    private func antigravityCodeView(_ link: AntigravityOAuthLink) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Finish Antigravity sign-in")
-                    .font(.title2.bold())
-                Text("Google redirects to a desktop localhost address, which will not load on iPhone. Copy the complete URL from Safari’s address bar and paste it here.")
-                    .foregroundStyle(.secondary)
-                TextField("http://localhost:51121/oauth-callback?code=…", text: $antigravityCallback,
-                          axis: .vertical)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(.system(.body, design: .monospaced))
-                    .lineLimit(3...7)
-                    .padding(14)
-                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
-                Button {
-                    completionTask = Task {
-                        if await store.completeAntigravityLink(
-                            callback: antigravityCallback,
-                            replacing: relinkingAccount
-                        ) { dismiss() }
-                    }
-                } label: {
-                    Label("Finish linking", systemImage: "checkmark.circle.fill")
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity, minHeight: 30)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 14))
-                .controlSize(.large)
-                .disabled(antigravityCallback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                          || store.isLinking)
-                Button { openURL(link.authorizationURL) } label: {
-                    Label("Open Google again", systemImage: "safari")
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity, minHeight: 30)
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.roundedRectangle(radius: 14))
-                .controlSize(.large)
-                Text("Blinky verifies the OAuth state before exchanging the code. This integration never sends prompts or model requests.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

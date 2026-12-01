@@ -1196,7 +1196,6 @@ final class AppStore {
     var errorMessage: String?
     var deviceLink: DeviceLinkPresentation?
     var claudeLink: ClaudeOAuthLink?
-    var antigravityLink: AntigravityOAuthLink?
     var isLinking = false
     private(set) var accountLinkProgress = AccountLinkProgress.idle
     var monitorSettings: [UUID: AccountMonitorSettings] = [:]
@@ -1220,7 +1219,6 @@ final class AppStore {
     private let syntheticProvider = SyntheticProvider()
     private let ollamaCloudProvider = OllamaCloudProvider()
     private let warpProvider = WarpProvider()
-    private let antigravityProvider = AntigravityProvider()
     private let compatibleAPIProvider = CompatibleAPIProvider()
     private let openAIAPIProvider = OpenAIAPIProvider()
     private let anthropicAPIProvider = AnthropicAPIProvider()
@@ -1294,7 +1292,7 @@ final class AppStore {
             customIDs: customOrderIDs,
             to: Self.loadInitialAccounts(cachedAccounts)
         )
-        let accountIDs = Set(accounts.map(\.id))
+        let accountIDs = Set(accounts.filter { $0.providerID.supportsPersonalQuotaMonitoring }.map(\.id))
         snapshots = Dictionary(uniqueKeysWithValues: SharedSnapshotStore.load()
             .filter { accountIDs.contains($0.accountID) }
             .map { ($0.accountID, $0) })
@@ -1491,6 +1489,7 @@ final class AppStore {
             }
         }
         updatedAccounts = updatedAccounts.map { account in
+            guard account.providerID.supportsPersonalQuotaMonitoring else { return account }
             let credentials = try? KeychainStore.load(for: account.id)
             let migrated = ZhipuAccountMigration.migrate(
                 account,
@@ -2466,50 +2465,6 @@ final class AppStore {
         }
     }
 
-    func beginAntigravityLink(clientID: String, clientSecret: String) {
-        isLinking = true
-        errorMessage = nil
-        do {
-            antigravityLink = try antigravityProvider.beginLink(
-                clientID: clientID,
-                clientSecret: clientSecret
-            )
-            isLinking = false
-        } catch {
-            errorMessage = error.localizedDescription
-            isLinking = false
-        }
-    }
-
-    @discardableResult
-    func completeAntigravityLink(
-        callback: String,
-        replacing relinkingAccount: MonitoredAccount? = nil
-    ) async -> Bool {
-        guard let antigravityLink else { return false }
-        isLinking = true
-        errorMessage = nil
-        do {
-            let identity = try await antigravityProvider.finishLink(
-                antigravityLink,
-                callback: callback
-            )
-            let account = try saveLinkedAccount(
-                identity,
-                providerID: .antigravity,
-                replacing: relinkingAccount
-            )
-            await clearHistoryIfIdentityChanged(from: relinkingAccount, to: account)
-            self.antigravityLink = nil
-            isLinking = false
-            return await finishAccountLinkRefresh(account)
-        } catch {
-            errorMessage = error.localizedDescription
-            isLinking = false
-            return false
-        }
-    }
-
     @discardableResult
     func addCompatibleAPIAccount(
         endpoint: String,
@@ -2765,6 +2720,8 @@ final class AppStore {
     func refresh(_ account: MonitoredAccount,
                  source: UsageRefreshSource = .manual,
                  publishChanges: Bool = true) async -> Bool {
+        // A paused account is intentionally skipped, not a refresh failure.
+        guard account.providerID.supportsPersonalQuotaMonitoring else { return true }
         guard refreshGate.begin(account.id) else { return false }
         defer { refreshGate.finish(account.id) }
         switch AccountRefreshRoute(
@@ -2895,15 +2852,7 @@ final class AppStore {
             case .warp:
                 snapshot = try await warpProvider.fetchUsage(account: effectiveAccount, credentials: credentials)
             case .antigravity:
-                let refreshed = try await antigravityProvider.refreshedIfNeeded(credentials)
-                if refreshed != credentials {
-                    try KeychainStore.save(refreshed, for: account.id)
-                    credentials = refreshed
-                }
-                snapshot = try await antigravityProvider.fetchUsage(
-                    account: effectiveAccount,
-                    credentials: credentials
-                )
+                throw AdditionalProviderError.monitoringPaused
             case .compatibleAPI:
                 snapshot = try await compatibleAPIProvider.fetchUsage(
                     account: effectiveAccount,
@@ -3063,7 +3012,6 @@ final class AppStore {
         kimiLink = nil
         copilotLink = nil
         claudeLink = nil
-        antigravityLink = nil
     }
 
     func remove(_ account: MonitoredAccount) {
@@ -3255,7 +3203,8 @@ final class AppStore {
     }
 
     func hasLocalCredentials(for account: MonitoredAccount) -> Bool {
-        (try? KeychainStore.load(for: account.id)) != nil
+        guard account.providerID.supportsPersonalQuotaMonitoring else { return false }
+        return (try? KeychainStore.load(for: account.id)) != nil
     }
 
     func isDeviceUsageUploadEnabled(for account: MonitoredAccount) -> Bool {
@@ -4745,7 +4694,9 @@ final class AppStore {
             if !UserDefaults.standard.bool(forKey: accountKeychainMigrationKey) {
                 for account in cachedAccounts where !account.isDemo {
                     try KeychainStore.saveAccount(account)
-                    _ = try? KeychainStore.load(for: account.id)
+                    if account.providerID.supportsPersonalQuotaMonitoring {
+                        _ = try? KeychainStore.load(for: account.id)
+                    }
                 }
                 UserDefaults.standard.set(true, forKey: accountKeychainMigrationKey)
             }
@@ -5611,7 +5562,7 @@ final class AppStore {
     private func deliverUsageNotifications(_ events: [UsageNotificationEvent]) async {
         let deliverable = events.filter { event in
             guard let account = accounts.first(where: { $0.id == event.accountID }) else { return false }
-            return !account.isDemo
+            return !account.isDemo && account.providerID.supportsPersonalQuotaMonitoring
                 && notificationSettings.allows(event.kind)
         }
         let deliverableIDs = Set(deliverable.map(\.id))
@@ -5648,7 +5599,8 @@ final class AppStore {
 
     private func persistSharedSnapshots(for accounts: [MonitoredAccount]) {
         SharedSnapshotStore.save(accounts.compactMap { account in
-            snapshots[account.id].map {
+            guard account.providerID.supportsPersonalQuotaMonitoring else { return nil }
+            return snapshots[account.id].map {
                 presentedSnapshot($0, for: account).filtered(using: settings(for: account))
             }
         })

@@ -170,7 +170,9 @@ struct UsageLockScreenConfigurationIntent: WidgetConfigurationIntent {
 }
 
 private enum WidgetDataCatalog {
-    static func snapshots() -> [UsageSnapshot] { SharedSnapshotStore.load() }
+    static func snapshots() -> [UsageSnapshot] {
+        SharedSnapshotStore.load().filter { $0.showsActiveProviderUsage }
+    }
 
     static func accounts() -> [WidgetAccountEntity] {
         snapshots().map {
@@ -418,7 +420,7 @@ private enum WidgetEntryResolver {
                               accountLimit: accountLimit)
         }
 
-        let stored = SharedSnapshotStore.load()
+        let stored = WidgetDataCatalog.snapshots()
         let requestedAccountID = account?.id ?? metric?.accountID
         guard !stored.isEmpty else {
             return unavailableEntry(

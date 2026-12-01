@@ -321,8 +321,11 @@ struct AccountSettingsView: View {
                     title: "Added",
                     value: currentAccount.addedAt.formatted(date: .abbreviated, time: .shortened)
                 )
-                if !account.isDemo,
-                   !currentAccount.isRemoteOnly || currentAccount.providerID == .chatGPT {
+                if !currentAccount.providerID.supportsPersonalQuotaMonitoring {
+                    Text("Google does not offer an official personal Antigravity quota API for Blinky. Use the official Antigravity app or the CLI’s /usage command.")
+                        .foregroundStyle(.secondary)
+                } else if !account.isDemo,
+                          !currentAccount.isRemoteOnly || currentAccount.providerID == .chatGPT {
                     Button(
                         currentAccount.isRemoteOnly ? "Update Worker sign-in" : "Sign in again",
                         systemImage: "arrow.triangle.2.circlepath"

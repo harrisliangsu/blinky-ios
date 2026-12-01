@@ -1,6 +1,38 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Antigravity monitoring paused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity monitoring paused"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 用量监控已暂停"
+          }
+        }
+      }
+    },
+    "Google does not offer an official personal Antigravity quota API for Blinky. Use the official Antigravity app or the CLI’s /usage command.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google does not offer an official personal Antigravity quota API for Blinky. Use the official Antigravity app or the CLI’s /usage command."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 没有提供可供 Blinky 使用的官方 Antigravity 个人额度接口。请在 Antigravity 官方应用中查看，或在官方命令行中运行 /usage。"
+          }
+        }
+      }
+    },
     "%@ tokens in the last 12 months": {
       "localizations": {
         "en": {

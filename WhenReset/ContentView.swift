@@ -241,7 +241,13 @@ private struct UsageTabView: View {
                                 failure: failure,
                                 openSettings: { settingsAccount = account }
                             )
-                            if store.refreshingAccountIDs.contains(account.id) {
+                            if !account.providerID.supportsPersonalQuotaMonitoring {
+                                Label("Antigravity monitoring paused", systemImage: "pause.circle")
+                                    .font(.subheadline)
+                                Text("Google does not offer an official personal Antigravity quota API for Blinky. Use the official Antigravity app or the CLI’s /usage command.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            } else if store.refreshingAccountIDs.contains(account.id) {
                                 HStack(spacing: 8) {
                                     ProgressView()
                                     Text("Refreshing usage…")
@@ -257,9 +263,10 @@ private struct UsageTabView: View {
                                     relink: { relinkingAccount = account }
                                 )
                             }
-                            if let snapshot {
+                            if account.providerID.supportsPersonalQuotaMonitoring, let snapshot {
                                 UsageCard(snapshot: snapshot.filtered(using: store.settings(for: account)))
-                            } else if failure == nil && !store.refreshingAccountIDs.contains(account.id) {
+                            } else if account.providerID.supportsPersonalQuotaMonitoring,
+                                      failure == nil && !store.refreshingAccountIDs.contains(account.id) {
                                 HStack { ProgressView(); Text("Loading usage…").foregroundStyle(.secondary) }
                             }
                         }
