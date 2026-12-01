@@ -1,0 +1,82 @@
+name: Dispatch verified Blinky iOS TestFlight build
+
+on:
+  push:
+    branches: [diagnostics/blinky-ios-testflight-pr60]
+    paths: [.github/workflows/dispatch-ios-pr60.yml]
+
+permissions: {}
+
+concurrency:
+  group: release-ios-antigravity-pr60-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: github.repository == 'harrisliangsu/blinky-ios' && github.event.created == false && github.event.deleted == false && github.event.forced == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_MERGE: a3daf3f2ebf8dd595ad1e73723bf5a0e1739a596
+      EXPECTED_BASE: 17b05d2679078ed25edd1691f1d0ee1ac8c92ae5
+      EXPECTED_TITLE: "Blinky iOS: release official-only Antigravity safeguards"
+    steps:
+      - name: Verify the merged source and dispatch iOS-only TestFlight
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_MERGE" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_REF" == refs/heads/diagnostics/blinky-ios-testflight-pr60 ]]
+          jq -e --arg sha "$GITHUB_SHA" --arg merge "$EXPECTED_MERGE" \
+            '.before == $merge and .after == $sha and .head_commit.id == $sha' \
+            "$GITHUB_EVENT_PATH" >/dev/null
+
+          api="repos/$GITHUB_REPOSITORY"
+          launcher=".github/workflows/dispatch-ios-pr60.yml"
+          tag="internal-testflight-blinky-ios-antigravity-pr60"
+          workflow="app-store.yml"
+
+          # The launcher commit itself is never packaged.
+          gh api "$api/commits/$GITHUB_SHA" | jq -e \
+            --arg sha "$EXPECTED_MERGE" --arg path "$launcher" \
+            '[.parents[].sha] == [$sha] and
+             ([.files[] | [.filename, .status]] == [[$path, "added"]])' >/dev/null
+          gh api "$api/pulls/60" | jq -e --arg sha "$EXPECTED_MERGE" \
+            '.merged == true and .merge_commit_sha == $sha and .base.ref == "master"' >/dev/null
+          gh api "$api/commits/$EXPECTED_MERGE" | jq -e \
+            --arg base "$EXPECTED_BASE" --arg title "$EXPECTED_TITLE" \
+            '[.parents[].sha] == [$base] and (.commit.message | split("\n")[0]) == $title' >/dev/null
+
+          # Refuse any already started release for the exact package commit.
+          gh api --method GET --paginate --slurp "$api/actions/workflows/$workflow/runs" \
+            -f head_sha="$EXPECTED_MERGE" -f per_page=100 | jq -e \
+            'length > 0 and all(.[]; (.workflow_runs | type == "array") and (.workflow_runs | length == 0))' >/dev/null
+
+          # The fixed ref is an atomic one-use claim. Do not mutate or re-use it
+          # on retry. Its name deliberately does not match the push release tags.
+          # If dispatch becomes uncertain after claiming it, inspect the actual
+          # workflow runs and recover manually; do not remove or force the ref.
+          gh api --method POST "$api/git/refs" -f ref="refs/tags/$tag" \
+            -f sha="$EXPECTED_MERGE" >/dev/null
+          gh api "$api/git/ref/tags/$tag" | jq -e \
+            --arg tag "refs/tags/$tag" --arg sha "$EXPECTED_MERGE" \
+            '.ref == $tag and .object.type == "commit" and .object.sha == $sha' >/dev/null
+
+          # Fail closed if master moved while preparing the launch. Dispatch on
+          # the pinned tag even after this check so no later master push can race it.
+          gh api "$api/git/ref/heads/master" | jq -e --arg sha "$EXPECTED_MERGE" \
+            '.object.type == "commit" and .object.sha == $sha' >/dev/null
+          gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "$api/actions/workflows/$workflow/dispatches" \
+            -f ref="$tag" -f 'inputs[platform]=ios' \
+            -F 'inputs[submit_for_review]=false' -f 'inputs[release_notes]=' \
+            -F return_run_details=true | jq -e \
+            --arg sha "$EXPECTED_MERGE" \
+            '"Dispatched iOS-only TestFlight for " + $sha + ": " +
+             (.html_url | select(type == "string" and length > 0))' -r | tee -a "$GITHUB_STEP_SUMMARY"
