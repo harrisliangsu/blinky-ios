@@ -44,7 +44,6 @@ TestFlight and the App Store are still blocked pending Apple Developer enrollmen
 - Poe API point-balance monitoring
 - OpenAI and Anthropic organization API spend, with optional monthly balance budgets
 - New API-compatible key allowance, usage, remaining balance, and expiry
-- Experimental Antigravity OAuth quota monitoring for Gemini, Claude, and GPT pools
 - A generic on-device HTTPS usage adapter, including Sub2API-style `/v1/usage` responses
 - Provider marks in the app, widgets, and Live Activity
 - Duration-classified 5-hour and weekly usage windows with live countdowns
@@ -165,7 +164,7 @@ the variable after investigating; never put the private key in the variable or r
 - OpenAI and Anthropic billing use their organization Cost APIs and require Admin API keys; standard inference keys cannot read organization billing. Without an optional monthly budget, Blinky displays month-to-date spend instead of inventing a remaining balance. Their fixed-host integrations can opt in to self-hosted Worker monitoring.
 - New API-compatible accounts read `/v1/dashboard/billing/subscription` and `/v1/dashboard/billing/usage` from the user-selected HTTPS origin. The custom origin and key remain on-device.
 - Ollama Cloud currently exposes quota windows on its signed-in settings page, not through its API-key endpoints. Its session cookie therefore remains on-device.
-- Antigravity uses Google OAuth and internal Cloud Code Assist quota endpoints. The mobile callback is completed by pasting the localhost URL, and its tokens remain on-device because the protocol is experimental.
+- Personal Antigravity quota monitoring is paused. Google does not publish an official personal quota API for this app, and Blinky no longer connects to the previous internal endpoints. Existing account records and Keychain entries are not deleted automatically. To view personal quota, use the official Antigravity app or run `/usage` in the official CLI.
 - Compatible API accounts issue only `GET` requests to the exact user-entered HTTPS endpoint (or loopback HTTP), send a bearer key, cap responses at 1 MiB, and require explicit percentages or counters plus future reset timestamps. Their URL and key remain on-device.
 
 Blinky tracks recurring coding-plan allowances and explicitly linked API billing accounts. The private and first-party-compatible integrations may change without notice. No provider token is written to app snapshots, logs, or user defaults.

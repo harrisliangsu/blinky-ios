@@ -38,14 +38,15 @@ enum WidgetRefreshPlan {
     static func pollsOnDevice(
         _ account: MonitoredAccount,
         serverMonitoringEnabled: Bool,
-        hasLocalCredentials: Bool
+        hasLocalCredentials: @autoclosure () -> Bool
     ) -> Bool {
-        pollsOnDevice(
+        guard account.providerID.supportsPersonalQuotaMonitoring else { return false }
+        return pollsOnDevice(
             isDemo: account.isDemo,
             remoteOnly: account.isRemoteOnly,
             workerIsCredentialAuthority: account.usesWorkerAsCredentialAuthority,
             serverMonitoringEnabled: serverMonitoringEnabled,
-            hasLocalCredentials: hasLocalCredentials
+            hasLocalCredentials: hasLocalCredentials()
         )
     }
 
@@ -62,6 +63,7 @@ enum WidgetRefreshPlan {
             uniquingKeysWith: { max($0, $1) }
         )
         return Set(accounts.compactMap { account in
+            guard account.providerID.supportsPersonalQuotaMonitoring else { return nil }
             guard let fetched = fetchedAt[account.id] else { return account.id }
             return now.timeIntervalSince(fetched) >= interval ? account.id : nil
         })

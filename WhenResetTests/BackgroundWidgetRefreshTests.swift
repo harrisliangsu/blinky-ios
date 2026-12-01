@@ -114,6 +114,35 @@ final class BackgroundWidgetRefreshTests: XCTestCase {
         }
     }
 
+    func testAntigravityDoesNotPollOrReadWidgetCredentials() {
+        let now = Date()
+        let account = MonitoredAccount(
+            id: UUID(), providerID: .antigravity, displayName: "Legacy account",
+            workspaceID: "legacy", plan: "Ultra", addedAt: now
+        )
+        func credentialsMustNotBeRead() -> Bool {
+            XCTFail("The widget must skip paused accounts before consulting the Keychain")
+            return true
+        }
+        XCTAssertFalse(WidgetRefreshPlan.pollsOnDevice(
+            account, serverMonitoringEnabled: false,
+            hasLocalCredentials: credentialsMustNotBeRead()
+        ))
+        XCTAssertTrue(WidgetRefreshPlan.staleAccountIDs(
+            accounts: [account], snapshots: [], now: now, minimumInterval: 60
+        ).isEmpty)
+    }
+
+    func testLegacyAntigravitySnapshotIsNotActiveWidgetUsage() {
+        var snapshot = sampleSnapshot(accountID: UUID(), usedPercent: 41, fetchedAt: .now)
+        XCTAssertTrue(snapshot.showsActiveProviderUsage)
+        snapshot.accountProviderID = .antigravity
+        XCTAssertFalse(snapshot.showsActiveProviderUsage)
+        snapshot.accountProviderID = nil
+        snapshot.providerName = "Antigravity"
+        XCTAssertFalse(snapshot.showsActiveProviderUsage)
+    }
+
     func testStaleAccountsAreRefetchedAndFreshOnesAreLeftAlone() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let staleID = UUID()

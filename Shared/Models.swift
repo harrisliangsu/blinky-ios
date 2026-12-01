@@ -49,6 +49,10 @@ enum ProviderID: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// The legacy Antigravity route read a private API. Do not use stored
+    /// credentials until Google supports a personal quota integration.
+    var supportsPersonalQuotaMonitoring: Bool { self != .antigravity }
+
     /// ChatGPT banked resets, plus 智谱 / z.ai quota reset cards from the
     /// customer-package-reset inventory. Other providers do not publish cards.
     var supportsBankedResets: Bool {
@@ -58,7 +62,7 @@ enum ProviderID: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Browser sessions, experimental OAuth credentials, and user-selected URLs remain on-device.
+    /// Browser sessions and user-selected URLs remain on-device.
     var supportsOffDeviceMonitoring: Bool {
         switch self {
         case .githubCopilot, .ollamaCloud, .antigravity, .compatibleAPI, .newAPI, .qoder:
@@ -293,6 +297,7 @@ enum ScheduledResetCadence: String, Codable, CaseIterable, Sendable {
 
 enum ProviderAvailability {
     static func allowsAccountAddition(_ providerID: ProviderID, locale: Locale) -> Bool {
+        guard providerID.supportsPersonalQuotaMonitoring else { return false }
         guard providerID == .chatGPT || providerID == .openAIAPI else { return true }
         guard let region = locale.region?.identifier.uppercased() else { return true }
         return region != "CN" && region != "CHN"
@@ -309,7 +314,8 @@ enum ProviderAvailability {
 
     static func allowsLinkStart(_ providerID: ProviderID, locale: Locale,
                                 isRelinking: Bool) -> Bool {
-        isRelinking || allowsAccountAddition(providerID, locale: locale)
+        providerID.supportsPersonalQuotaMonitoring
+            && (isRelinking || allowsAccountAddition(providerID, locale: locale))
     }
 }
 
@@ -1107,6 +1113,11 @@ struct UsageSnapshot: Codable, Hashable, Sendable {
     var providerName: String
     var accountName: String
     var accountProviderID: ProviderID? = nil
+
+    var showsActiveProviderUsage: Bool {
+        if let accountProviderID { return accountProviderID.supportsPersonalQuotaMonitoring }
+        return providerName != ProviderID.antigravity.displayName
+    }
     var accountSymbolName: String? = nil
     var plan: String?
     var primary: UsageWindow?

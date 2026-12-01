@@ -6,6 +6,9 @@ import Foundation
 /// token has to keep that token, or the next fetch from the app fails.
 enum LocalProviderUsageFetcher {
     static func fetch(_ account: MonitoredAccount) async throws -> UsageSnapshot {
+        guard account.providerID.supportsPersonalQuotaMonitoring else {
+            throw AdditionalProviderError.monitoringPaused
+        }
         var credentials = try KeychainStore.load(for: account.id)
         var effective = account
         switch account.providerID {
@@ -58,9 +61,7 @@ enum LocalProviderUsageFetcher {
         case .warp:
             return try await WarpProvider().fetchUsage(account: effective, credentials: credentials)
         case .antigravity:
-            let provider = AntigravityProvider()
-            credentials = try storeIfChanged(try await provider.refreshedIfNeeded(credentials), accountID: account.id)
-            return try await provider.fetchUsage(account: effective, credentials: credentials)
+            throw AdditionalProviderError.monitoringPaused
         case .compatibleAPI:
             return try await CompatibleAPIProvider().fetchUsage(account: effective, credentials: credentials)
         case .openAIAPI:
